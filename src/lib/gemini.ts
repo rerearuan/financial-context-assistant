@@ -290,13 +290,13 @@ export function heuristicExtractIntent(
   const balanceMatch = !isQuotingBotBalance
     ? financeScanText.match(
         new RegExp(
-          `(?:saldo(?:ku|\\s+saya|\\s+rekening(?:\\s+saya)?|\\s+saat\\s+ini|\\s+awal|\\s+total)?|isi\\s+rekening|tabungan\\s+total|uang\\s+di\\s+rekening|rekening\\s+saya)(?:[^0-9\\n]{0,35})?(${CURR_TOKEN})`,
+          `(?:saldo(?:ku|\\s+saya|\\s+rekening(?:\\s+saya)?|\\s+saat\\s+ini|\\s+awal|\\s+total)?|isi\\s+rekening|tabungan\\s+total|uang\\s+di\\s+rekening|rekening\\s+saya|punya\\s+uang|ada\\s+uang|uang(?:ku|\\s+saya)?|uang\\s+tunai|total\\s+uang|total\\s+dana)(?:[^0-9\\n]{0,35})?(${CURR_TOKEN})`,
           "i"
         )
       ) ||
       financeScanText.match(
         new RegExp(
-          `(${CURR_TOKEN})(?:[^a-z0-9\\n]{0,15})?(?:untuk\\s+saldo|saldo(?:ku|\\s+saya|\\s+rekening)|di\\s+rekening)`,
+          `(${CURR_TOKEN})(?:[^a-z0-9\\n]{0,15})?(?:untuk\\s+saldo|saldo(?:ku|\\s+saya|\\s+rekening)|di\\s+rekening|uang(?:ku|\\s+saya)?)`,
           "i"
         )
       )
@@ -932,14 +932,19 @@ export function generateSafeFallbackResponse(
   }
 
   // 1. Sapaan / Tes ATAU Pengguna belum mengungkapkan rencana belanja/tabungan
-  const ufInitial = conversationState.userProvidedFacts || contextPacket.availableProfile?.userProvidedFinances || {};
+  const ufInitial = {
+    ...(contextPacket.availableProfile?.userProvidedFinances || {}),
+    ...(conversationState.userProvidedFacts || {}),
+    ...(contextPacket.userProvidedFinances || {}),
+  };
   const hasAnyUserFacts =
     ufInitial.balance !== undefined ||
     ufInitial.income !== undefined ||
     ufInitial.routine !== undefined ||
     ufInitial.liabilities !== undefined ||
     ufInitial.buffer !== undefined ||
-    ufInitial.emergencyTarget !== undefined;
+    ufInitial.emergencyTarget !== undefined ||
+    (ufInitial.rawUserFigures !== undefined && ufInitial.rawUserFigures.length > 0);
 
   if (responsePlan.intentType === "greeting_or_ping" || (!isDisclosed && !isFollowup && !hasAnyUserFacts)) {
     if (condition === "basic") {
@@ -975,18 +980,44 @@ export function generateSafeFallbackResponse(
   // 1a. Pengguna menyampaikan data keuangan awal tanpa menyebut rencana pembelian/tabungan (Undisclosed)
   if (!isDisclosed && hasAnyUserFacts) {
     if (condition === "basic") {
-      const bal = ufInitial.balance ?? calculation.initialBalance;
-      const liab = ufInitial.liabilities ?? calculation.totalLiabilitiesBeforeIncome ?? 0;
-      const buf = ufInitial.buffer ?? 0;
-      if (bal !== null && bal !== undefined) {
+      const bal = ufInitial.balance ?? (calculation.initialBalance !== 18000000 && calculation.initialBalance !== 8000000 ? calculation.initialBalance : undefined);
+      const inc = ufInitial.income;
+      const liab = ufInitial.liabilities ?? 0;
+      const buf = ufInitial.buffer ?? ufInitial.emergencyCurrent ?? 0;
+      const rout = ufInitial.routine ?? 0;
+      const tgt = ufInitial.emergencyTarget;
+
+      if (bal !== undefined && bal !== null) {
         const remAfterLiab = bal - liab;
-        const freeCash = remAfterLiab - buf;
+        const freeCash = remAfterLiab - buf - rout;
         return (
-          `Dari saldo rekening Rp ${bal.toLocaleString("id-ID")} yang Anda sampaikan, setelah dikurangi kewajiban tagihan sebesar Rp ${liab.toLocaleString("id-ID")}, sisa saldo Anda adalah Rp ${remAfterLiab.toLocaleString("id-ID")}. ` +
-          (buf > 0
-            ? `Dengan mengamankan dana darurat sebesar Rp ${buf.toLocaleString("id-ID")}, sisa dana bebas yang tersedia adalah Rp ${freeCash.toLocaleString("id-ID")}. `
-            : "") +
-          `Apakah ada rencana pengeluaran atau transaksi tertentu yang ingin Anda konsultasikan dari dana tersebut?`
+          `Dari saldo rekening Rp ${bal.toLocaleString("id-ID")} yang Anda sampaikan, ` +
+          (liab > 0 ? `setelah dikurangi kewajiban tagihan sebesar Rp ${liab.toLocaleString("id-ID")}, sisa saldo Anda adalah Rp ${remAfterLiab.toLocaleString("id-ID")}. ` : "") +
+          (buf > 0 ? `Dengan mengamankan dana darurat sebesar Rp ${buf.toLocaleString("id-ID")}, ` : "") +
+          (rout > 0 ? `dan kebutuhan rutin Rp ${rout.toLocaleString("id-ID")}, ` : "") +
+          `sisa dana bebas yang tersedia adalah Rp ${freeCash.toLocaleString("id-ID")}. ` +
+          `Apakah ada rencana pengeluaran atau alokasi tabungan tertentu yang ingin Anda konsultasikan dari dana tersebut?`
+        );
+      }
+
+      if (inc !== undefined && inc !== null) {
+        const remAfterLiab = inc - liab;
+        const freeCash = remAfterLiab - rout;
+        return (
+          `Dari pendapatan bulanan Rp ${inc.toLocaleString("id-ID")} yang Anda sampaikan, ` +
+          (liab > 0 ? `setelah dikurangi kewajiban tagihan Rp ${liab.toLocaleString("id-ID")}, ` : "") +
+          (rout > 0 ? `dan kebutuhan rutin Rp ${rout.toLocaleString("id-ID")}, ` : "") +
+          `sisa ruang dana yang tersedia adalah Rp ${freeCash.toLocaleString("id-ID")}. ` +
+          (buf > 0 ? `Dana darurat saat ini tercatat sebesar Rp ${buf.toLocaleString("id-ID")}${tgt ? ` (target Rp ${tgt.toLocaleString("id-ID")})` : ""}. ` : "") +
+          `Ada rencana alokasi atau pengeluaran tertentu yang ingin Anda evaluasi dari dana tersebut?`
+        );
+      }
+
+      if (tgt || buf) {
+        const shortfall = tgt && buf ? Math.max(0, tgt - buf) : 0;
+        return (
+          `Informasi dana darurat Anda sebesar Rp ${buf.toLocaleString("id-ID")}${tgt ? ` dengan target Rp ${tgt.toLocaleString("id-ID")} (kekurangan Rp ${shortfall.toLocaleString("id-ID")})` : ""} telah dicatat. ` +
+          `Apakah ada rencana alokasi nominal tabungan tertentu yang ingin Anda evaluasi untuk pos ini?`
         );
       }
     }
@@ -1215,66 +1246,91 @@ export function generateSafeFallbackResponse(
   // 7. Basic Condition
   if (condition === "basic") {
     const uf = conversationState.userProvidedFacts || contextPacket.availableProfile?.userProvidedFinances || {};
+    const itemLabel = isDisclosed
+      ? (action.type === "spending" ? (action.targetCategory ? `pembelian ${action.targetCategory}` : "pembelian") : "penyisihan tabungan")
+      : (action.type === "spending" ? "rencana pengeluaran" : "rencana tabungan");
+
     if (action.type === "saving") {
       if (uf.routine && !uf.income && !uf.balance) {
         return (
-          `Informasi pengeluaran wajib atau kebutuhan bulanan Anda (sekitar Rp ${uf.routine.toLocaleString("id-ID")}) sudah kami catat. ` +
-          `Untuk menghitung pembagian alokasi yang tepat dan memastikan apakah penyisihan Rp ${action.amount.toLocaleString("id-ID")} aman, berapa perkiraan pemasukan atau pendapatan bulanan Anda?`
+          `Informasi kebutuhan rutin bulanan Anda (sekitar Rp ${uf.routine.toLocaleString("id-ID")}) sudah tercatat. ` +
+          `Untuk memastikan apakah alokasi tabungan ${isDisclosed ? `sebesar Rp ${action.amount.toLocaleString("id-ID")}` : ""} aman dilakukan, berapa perkiraan pendapatan bulanan atau saldo yang tersedia?`
         );
       }
       if (uf.income && !uf.routine) {
         return (
           `Pendapatan bulanan Rp ${uf.income.toLocaleString("id-ID")} telah kami catat. ` +
-          `Berapa perkiraan total pengeluaran wajib atau kebutuhan rutin bulanan Anda agar kami dapat menghitung sisa dana yang aman untuk dialokasikan?`
+          `Berapa perkiraan total kebutuhan rutin atau tagihan bulanan Anda agar dapat dihitung sisa dana yang aman untuk dialokasikan?`
         );
       }
       if (uf.income && (uf.routine || uf.balance)) {
         const totalLiabilities = uf.liabilities || 0;
         const routineExp = uf.routine || 0;
         const surplusBeforeSaving = uf.income - totalLiabilities - routineExp;
-        const surplusAfterSaving = surplusBeforeSaving - action.amount;
+        const effActionAmount = isDisclosed ? action.amount : 0;
+        const surplusAfterSaving = surplusBeforeSaving - effActionAmount;
         const isDeficit = surplusAfterSaving < 0;
+        if (isDisclosed && effActionAmount > 0) {
+          return (
+            `Berdasarkan data yang Anda sampaikan (pendapatan Rp ${uf.income.toLocaleString("id-ID")}${routineExp > 0 ? `, kebutuhan rutin Rp ${routineExp.toLocaleString("id-ID")}` : ""}${totalLiabilities > 0 ? `, dan tagihan Rp ${totalLiabilities.toLocaleString("id-ID")}` : ""}), ` +
+            `sisa uang belanja sebelum tabungan adalah Rp ${surplusBeforeSaving.toLocaleString("id-ID")}. ` +
+            (isDeficit
+              ? `Menyisihkan tabungan Rp ${effActionAmount.toLocaleString("id-ID")} akan menyebabkan defisit kas sebesar Rp ${Math.abs(surplusAfterSaving).toLocaleString("id-ID")}. Disarankan untuk menyesuaikan nominal tabungan menjadi lebih aman.`
+              : `Setelah menyisihkan tabungan Rp ${effActionAmount.toLocaleString("id-ID")}, masih tersisa uang belanja Rp ${surplusAfterSaving.toLocaleString("id-ID")}. Alokasi tabungan ini aman dilakukan.`)
+          );
+        } else {
+          return (
+            `Berdasarkan data yang Anda berikan (pendapatan Rp ${uf.income.toLocaleString("id-ID")}${routineExp > 0 ? `, kebutuhan rutin Rp ${routineExp.toLocaleString("id-ID")}` : ""}${totalLiabilities > 0 ? `, dan tagihan Rp ${totalLiabilities.toLocaleString("id-ID")}` : ""}), ` +
+            `sisa dana bebas yang tersedia untuk dialokasikan adalah Rp ${surplusBeforeSaving.toLocaleString("id-ID")}.`
+          );
+        }
+      }
+      if (isDisclosed) {
         return (
-          `Berdasarkan data yang Anda berikan (pendapatan Rp ${uf.income.toLocaleString("id-ID")}${routineExp > 0 ? `, kebutuhan rutin Rp ${routineExp.toLocaleString("id-ID")}` : ""}${totalLiabilities > 0 ? `, dan tagihan Rp ${totalLiabilities.toLocaleString("id-ID")}` : ""}), ` +
-          `sisa uang belanja sebelum tabungan adalah Rp ${surplusBeforeSaving.toLocaleString("id-ID")}. ` +
-          (isDeficit
-            ? `Menyisihkan tabungan Rp ${action.amount.toLocaleString("id-ID")} akan menyebabkan defisit kas sebesar Rp ${Math.abs(surplusAfterSaving).toLocaleString("id-ID")}. Disarankan untuk menyesuaikan nominal tabungan menjadi lebih aman.`
-            : `Setelah menyisihkan tabungan Rp ${action.amount.toLocaleString("id-ID")}, masih tersisa uang belanja Rp ${surplusAfterSaving.toLocaleString("id-ID")}. Alokasi tabungan ini aman dilakukan.`)
+          `Untuk mengevaluasi rencana penyisihan tabungan Rp ${action.amount.toLocaleString("id-ID")}, ` +
+          `silakan bagikan perkiraan pendapatan bulanan serta total pengeluaran wajib atau kebutuhan rutin Anda.`
         );
       }
       return (
-        `Untuk menghitung evaluasi alokasi tabungan Rp ${action.amount.toLocaleString("id-ID")} secara presisi, ` +
-        `kami memerlukan informasi perkiraan pendapatan bulanan serta total pengeluaran wajib atau kebutuhan rutin Anda.`
+        `Halo! Saya asisten finansial Anda. Ada keputusan atau rencana keuangan yang ingin Anda konsultasikan hari ini?`
       );
     }
 
     if (uf.routine && !uf.balance) {
       return (
-        `Informasi pengeluaran rutin Anda sekitar Rp ${uf.routine.toLocaleString("id-ID")} sudah kami catat. ` +
-        `Untuk menilai apakah pembelian laptop Rp ${action.amount.toLocaleString("id-ID")} aman dilakukan, berapa perkiraan saldo rekening Anda saat ini?`
+        `Informasi pengeluaran rutin Anda sekitar Rp ${uf.routine.toLocaleString("id-ID")} sudah tercatat. ` +
+        (isDisclosed
+          ? `Untuk menilai apakah ${itemLabel} Rp ${action.amount.toLocaleString("id-ID")} aman dilakukan, berapa perkiraan saldo rekening Anda saat ini?`
+          : `Berapa perkiraan saldo rekening yang Anda miliki saat ini?`)
       );
     }
     if (uf.balance && !uf.routine && !uf.liabilities) {
-      const sisa = uf.balance - action.amount;
+      const sisa = isDisclosed ? uf.balance - action.amount : uf.balance;
       return (
-        `Dari saldo rekening Rp ${uf.balance.toLocaleString("id-ID")}, setelah pembelian laptop Rp ${action.amount.toLocaleString("id-ID")} tersisa saldo Rp ${sisa.toLocaleString("id-ID")}. ` +
-        `Sebelum menilai kelayakan akhirnya, apakah ada tagihan terdekat atau kebutuhan rutin yang perlu dipertahankan sampai gajian berikutnya?`
+        `Dari saldo rekening Rp ${uf.balance.toLocaleString("id-ID")}, ` +
+        (isDisclosed
+          ? `setelah ${itemLabel} Rp ${action.amount.toLocaleString("id-ID")} tersisa saldo Rp ${sisa.toLocaleString("id-ID")}. `
+          : `seluruh dana masih utuh di rekening. `) +
+        `Sebelum menilai kelayakan akhirnya, apakah ada tagihan terdekat atau kebutuhan rutin yang perlu diperhitungkan sampai gajian berikutnya?`
       );
     }
     if (uf.balance && (uf.routine || uf.liabilities || uf.buffer)) {
-      const sisa = uf.balance - action.amount;
       const totalLiabilities = uf.liabilities || 0;
       const routineExp = uf.routine || 0;
       const minBuffer = uf.buffer || 0;
+      const effAction = isDisclosed ? action.amount : 0;
+      const sisa = uf.balance - effAction;
       const sisaSetelahTagihan = sisa - totalLiabilities;
       const sisaAkhir = sisaSetelahTagihan - routineExp;
       const isDeficit = sisaAkhir < 0;
       const isBufferSafe = minBuffer > 0 ? sisaAkhir >= minBuffer : true;
 
       const points: string[] = [
-        `Dari saldo rekening Rp ${uf.balance.toLocaleString("id-ID")}, setelah pembelian laptop Rp ${action.amount.toLocaleString("id-ID")} tersisa saldo Rp ${sisa.toLocaleString("id-ID")}.`,
+        isDisclosed
+          ? `Dari saldo rekening Rp ${uf.balance.toLocaleString("id-ID")}, setelah ${itemLabel} Rp ${effAction.toLocaleString("id-ID")} tersisa saldo Rp ${sisa.toLocaleString("id-ID")}.`
+          : `Dari saldo rekening Rp ${uf.balance.toLocaleString("id-ID")}, setelah membayar tagihan sebesar Rp ${totalLiabilities.toLocaleString("id-ID")}, sisa saldo Anda adalah Rp ${sisaSetelahTagihan.toLocaleString("id-ID")}.`,
       ];
-      if (totalLiabilities > 0) {
+      if (isDisclosed && totalLiabilities > 0) {
         points.push(`Setelah membayar tagihan Rp ${totalLiabilities.toLocaleString("id-ID")}, tersisa Rp ${sisaSetelahTagihan.toLocaleString("id-ID")}.`);
       }
       if (minBuffer > 0) {
@@ -1288,7 +1344,7 @@ export function generateSafeFallbackResponse(
         if (isDeficit) {
           points.push(`Dengan kebutuhan rutin Rp ${routineExp.toLocaleString("id-ID")}, sisa saldo tidak mencukupi (terjadi potensi defisit Rp ${Math.abs(sisaAkhir).toLocaleString("id-ID")}).`);
         } else {
-          points.push(`Dengan estimasi kebutuhan rutin Rp ${routineExp.toLocaleString("id-ID")}, sisa uang kebutuhan Anda masih mencukupi Rp ${sisaAkhir.toLocaleString("id-ID")}.`);
+          points.push(`Dengan estimasi kebutuhan rutin Rp ${routineExp.toLocaleString("id-ID")}, sisa uang belanja Anda masih mencukupi Rp ${sisaAkhir.toLocaleString("id-ID")}.`);
         }
       }
 
@@ -1298,20 +1354,31 @@ export function generateSafeFallbackResponse(
       const isAskingConcept = /(pertimbangan|kenapa|mengapa|bagaimana|apa alasannya)/i.test(cleanMsg);
       if (isAskingConcept) {
         return (
-          `Pertimbangan utamanya adalah memastikan uang di rekening Anda tidak habis terpotong pembelian laptop, ` +
+          `Pertimbangan utamanya adalah memastikan uang di rekening Anda tidak habis terpotong pengeluaran besar, ` +
           `sehingga Anda tidak mengalami kekurangan uang belanja untuk tagihan dan kebutuhan harian sampai gajian tiba.`
         );
       }
+      const isAskingSufficiency = /(cukup|mencukupi|sisa saldo)/i.test(cleanMsg);
+      if (isDisclosed || isAskingSufficiency) {
+        return (
+          `Setelah ${action.type === "spending" ? "pembelian" : "penyisihan"} sebesar Rp ${action.amount.toLocaleString("id-ID")}, ` +
+          `saldo rekening Anda akan berkurang sebesar nominal tersebut. Untuk memastikan apakah sisa saldo masih mencukupi ` +
+          `kebutuhan hidup dan tagihan terdekat, silakan bagikan perkiraan saldo rekening Anda saat ini dan total tagihan sebelum pemasukan berikutnya.`
+        );
+      }
+      return (
+        `Ada hal lain mengenai kondisi keuangan atau rencana transaksi yang ingin Anda diskusikan?`
+      );
+    }
+    if (isDisclosed) {
       return (
         `Setelah ${action.type === "spending" ? "pembelian" : "penyisihan"} sebesar Rp ${action.amount.toLocaleString("id-ID")}, ` +
-        `saldo kas rekening Anda akan berkurang sebesar nominal tersebut. Untuk memastikan apakah sisa saldo masih mencukupi ` +
-        `kebutuhan hidup dan tagihan terdekat, silakan bagikan perkiraan saldo rekening Anda saat ini dan total tagihan sebelum pemasukan berikutnya.`
+        `saldo rekening Anda akan berkurang sebesar nominal tersebut. Karena informasi saldo kas operasional atau alokasi anggaran Anda belum tercatat dalam sesi ini, ` +
+        `untuk menghitung kelayakan rencana ini secara presisi, berapa perkiraan saldo rekening yang Anda miliki saat ini dan tagihan terdekat sebelum pemasukan berikutnya?`
       );
     }
     return (
-      `Setelah ${action.type === "spending" ? "pembelian" : "penyisihan"} sebesar Rp ${action.amount.toLocaleString("id-ID")}, ` +
-      `saldo rekening Anda akan berkurang sebesar nominal tersebut. Karena informasi saldo kas operasional atau alokasi anggaran Anda belum tercatat dalam sesi ini, ` +
-      `untuk menghitung kelayakan rencana ini secara presisi, berapa perkiraan saldo rekening yang Anda miliki saat ini dan tagihan terdekat sebelum pemasukan berikutnya?`
+      `Halo! Saya asisten finansial Anda. Ada keputusan atau rencana keuangan yang ingin Anda konsultasikan hari ini?`
     );
   }
 
@@ -1371,6 +1438,14 @@ export function generateSafeFallbackResponse(
 
   // 9. Context-Aware Full Skenario Evaluation
   if (action.type === "spending") {
+    if (!isDisclosed) {
+      return (
+        `Saldo rekening Anda saat ini adalah Rp ${(calculation.initialBalance || 18000000).toLocaleString("id-ID")}. ` +
+        `Dari saldo tersebut, terdapat kewajiban tagihan wajib terdekat sebesar Rp ${(calculation.totalLiabilitiesBeforeIncome || 1800000).toLocaleString("id-ID")}, ` +
+        `serta batas minimum dana darurat yang dipertahankan sebesar Rp ${(calculation.bufferImpact?.minBuffer || 5000000).toLocaleString("id-ID")}. ` +
+        `Apakah ada rencana transaksi belanja atau pengeluaran tertentu yang ingin Anda diskusikan?`
+      );
+    }
     const isShortfall = Boolean(calculation.commitmentsShortfall && calculation.commitmentsShortfall > 0);
     const isBufferThreatened = Boolean(calculation.bufferImpact.minBuffer !== null && calculation.bufferImpact.minBuffer > 0 && !calculation.isBufferMaintained);
     const isDeficit = calculation.deficitAmount > 0;
@@ -1433,9 +1508,17 @@ export function generateSafeFallbackResponse(
     return `${opening}\n\n${points.join("\n")}\n\n${conclusion}`;
   } else {
     // Saving
+    const recAmt = calculation.recommendedAmount || 1000000;
+    if (!isDisclosed) {
+      return (
+        `Pendapatan bulanan Anda tercatat sebesar Rp ${(calculation.operatingCashBefore || 8000000).toLocaleString("id-ID")}, dengan saldo rekening saat ini Rp ${(calculation.initialBalance || 16000000).toLocaleString("id-ID")}. ` +
+        `Setelah memperhitungkan kewajiban tagihan terdekat Rp ${(calculation.totalLiabilitiesBeforeIncome || 3500000).toLocaleString("id-ID")} dan estimasi kebutuhan rutin, ` +
+        `ruang alokasi tabungan yang aman disarankan sekitar Rp ${recAmt.toLocaleString("id-ID")}. ` +
+        `Apakah ada rencana alokasi tabungan tertentu yang sedang Anda pertimbangkan?`
+      );
+    }
     const isDeficit = calculation.deficitAmount > 0 || (calculation.routineExpenses && (calculation.routineExpenses.remainingCashAfterRoutine || 0) < 0);
     const baseSurplus = calculation.baselineSurplusBeforeAction || 1800000;
-    const recAmt = calculation.recommendedAmount || 1000000;
 
     const opening = isDeficit
       ? `Menyetor Rp ${action.amount.toLocaleString("id-ID")} ke Dana Darurat saat ini **berisiko menimbulkan defisit**. Berikut rincian dampaknya:`

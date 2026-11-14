@@ -805,23 +805,29 @@ export function calculateFinancialConsequences(
     deterministicFacts.push(
       `Kebutuhan pengeluaran rutin bulanan: Rp ${userRoutine.toLocaleString("id-ID")}.`
     );
-    if ((routineResult.remainingCashAfterRoutine || 0) < 0) {
-      deterministicFacts.push(
-        `Setelah menyisihkan Rp ${action.amount.toLocaleString("id-ID")} dan memperhitungkan kebutuhan rutin Rp ${userRoutine.toLocaleString("id-ID")}, arus kas bulanan mengalami defisit sebesar Rp ${Math.abs(routineResult.remainingCashAfterRoutine || 0).toLocaleString("id-ID")}.`
-      );
-      if (isSaving && userIncome !== null) {
-        const netCashBeforeSaving = userIncome - totalLiabilitiesBeforeIncome - userRoutine;
-        const altSaving = 1000000;
-        const surplusWithAlt = netCashBeforeSaving - altSaving;
-        if (surplusWithAlt >= 0) {
-          deterministicFacts.push(
-            `Opsi alternatif: Jika penyisihan tabungan disesuaikan menjadi Rp ${altSaving.toLocaleString("id-ID")}, kebutuhan bulanan Rp ${userRoutine.toLocaleString("id-ID")} tetap terpenuhi dengan sisa cadangan kas Rp ${surplusWithAlt.toLocaleString("id-ID")}.`
-          );
+    if (isDisclosed) {
+      if ((routineResult.remainingCashAfterRoutine || 0) < 0) {
+        deterministicFacts.push(
+          `Setelah menyisihkan Rp ${action.amount.toLocaleString("id-ID")} dan memperhitungkan kebutuhan rutin Rp ${userRoutine.toLocaleString("id-ID")}, arus kas bulanan mengalami defisit sebesar Rp ${Math.abs(routineResult.remainingCashAfterRoutine || 0).toLocaleString("id-ID")}.`
+        );
+        if (isSaving && userIncome !== null) {
+          const netCashBeforeSaving = userIncome - totalLiabilitiesBeforeIncome - userRoutine;
+          const altSaving = 1000000;
+          const surplusWithAlt = netCashBeforeSaving - altSaving;
+          if (surplusWithAlt >= 0) {
+            deterministicFacts.push(
+              `Opsi alternatif: Jika penyisihan tabungan disesuaikan menjadi Rp ${altSaving.toLocaleString("id-ID")}, kebutuhan bulanan Rp ${userRoutine.toLocaleString("id-ID")} tetap terpenuhi dengan sisa cadangan kas Rp ${surplusWithAlt.toLocaleString("id-ID")}.`
+            );
+          }
         }
+      } else {
+        deterministicFacts.push(
+          `Setelah penyisihan Rp ${action.amount.toLocaleString("id-ID")}, sisa kas operasional bulanan masih surplus Rp ${(routineResult.remainingCashAfterRoutine || 0).toLocaleString("id-ID")} di atas kebutuhan bulanan.`
+        );
       }
     } else {
       deterministicFacts.push(
-        `Setelah penyisihan Rp ${action.amount.toLocaleString("id-ID")}, sisa kas operasional bulanan masih surplus Rp ${(routineResult.remainingCashAfterRoutine || 0).toLocaleString("id-ID")} di atas kebutuhan bulanan.`
+        `Sisa dana bulanan setelah dipotong kebutuhan rutin Rp ${userRoutine.toLocaleString("id-ID")} dan tagihan adalah Rp ${(remainingCashAfterImmediateObligations !== null ? remainingCashAfterImmediateObligations - userRoutine : 0).toLocaleString("id-ID")}.`
       );
     }
   }
@@ -840,18 +846,32 @@ export function calculateFinancialConsequences(
 
   let emergencyFundEvaluation: FinancialCalculationResult["emergencyFundEvaluation"] = null;
   if (userEmergencyTarget && userEmergencyCurrent) {
-    const newAccum = userEmergencyCurrent + (isSaving ? action.amount : 0);
-    const shortfall = Math.max(0, userEmergencyTarget - newAccum);
-    emergencyFundEvaluation = {
-      currentAccumulated: userEmergencyCurrent,
-      targetAmount: userEmergencyTarget,
-      newAccumulated: newAccum,
-      remainingShortfall: shortfall,
-      percentageOfTarget: Math.round((newAccum / userEmergencyTarget) * 100),
-    };
-    deterministicFacts.push(
-      `Akumulasi dana darurat saat ini: Rp ${userEmergencyCurrent.toLocaleString("id-ID")} (target Rp ${userEmergencyTarget.toLocaleString("id-ID")}, kekurangan Rp ${(userEmergencyTarget - userEmergencyCurrent).toLocaleString("id-ID")}). Setelah penambahan Rp ${action.amount.toLocaleString("id-ID")}, dana darurat menjadi Rp ${newAccum.toLocaleString("id-ID")} (kekurangan Rp ${shortfall.toLocaleString("id-ID")}).`
-    );
+    if (isDisclosed) {
+      const newAccum = userEmergencyCurrent + (isSaving ? action.amount : 0);
+      const shortfall = Math.max(0, userEmergencyTarget - newAccum);
+      emergencyFundEvaluation = {
+        currentAccumulated: userEmergencyCurrent,
+        targetAmount: userEmergencyTarget,
+        newAccumulated: newAccum,
+        remainingShortfall: shortfall,
+        percentageOfTarget: Math.round((newAccum / userEmergencyTarget) * 100),
+      };
+      deterministicFacts.push(
+        `Akumulasi dana darurat saat ini: Rp ${userEmergencyCurrent.toLocaleString("id-ID")} (target Rp ${userEmergencyTarget.toLocaleString("id-ID")}, kekurangan Rp ${(userEmergencyTarget - userEmergencyCurrent).toLocaleString("id-ID")}). Setelah penambahan Rp ${action.amount.toLocaleString("id-ID")}, dana darurat menjadi Rp ${newAccum.toLocaleString("id-ID")} (kekurangan Rp ${shortfall.toLocaleString("id-ID")}).`
+      );
+    } else {
+      const shortfall = Math.max(0, userEmergencyTarget - userEmergencyCurrent);
+      emergencyFundEvaluation = {
+        currentAccumulated: userEmergencyCurrent,
+        targetAmount: userEmergencyTarget,
+        newAccumulated: userEmergencyCurrent,
+        remainingShortfall: shortfall,
+        percentageOfTarget: Math.round((userEmergencyCurrent / userEmergencyTarget) * 100),
+      };
+      deterministicFacts.push(
+        `Akumulasi dana darurat saat ini: Rp ${userEmergencyCurrent.toLocaleString("id-ID")} (target Rp ${userEmergencyTarget.toLocaleString("id-ID")}, kekurangan dari target sebesar Rp ${shortfall.toLocaleString("id-ID")}).`
+      );
+    }
   }
 
   let baselineSurplusBeforeAction: number | null = null;
@@ -872,22 +892,24 @@ export function calculateFinancialConsequences(
       recommendedAmount = 1000000;
       recommendedAmountReason = `Nominal Rp 1.000.000 aman karena menyisakan surplus operasional Rp ${(baselineSurplusBeforeAction - 1000000).toLocaleString("id-ID")}.`;
     }
-    alternativesEvaluation = [
-      {
-        amount: 1000000,
-        label: "Rp 1.000.000",
-        remainingCash: baselineSurplusBeforeAction - 1000000,
-        canCoverRoutine: baselineSurplusBeforeAction - 1000000 >= 0,
-        notes: baselineSurplusBeforeAction - 1000000 >= 0 ? "Surplus kas bulanan aman." : "Defisit kas.",
-      },
-      {
-        amount: 2000000,
-        label: "Rp 2.000.000",
-        remainingCash: baselineSurplusBeforeAction - 2000000,
-        canCoverRoutine: baselineSurplusBeforeAction - 2000000 >= 0,
-        notes: baselineSurplusBeforeAction - 2000000 >= 0 ? "Surplus kas mencukupi." : "Defisit kas bulanan.",
-      },
-    ];
+    if (isDisclosed) {
+      alternativesEvaluation = [
+        {
+          amount: 1000000,
+          label: "Rp 1.000.000",
+          remainingCash: baselineSurplusBeforeAction - 1000000,
+          canCoverRoutine: baselineSurplusBeforeAction - 1000000 >= 0,
+          notes: baselineSurplusBeforeAction - 1000000 >= 0 ? "Surplus kas bulanan aman." : "Defisit kas.",
+        },
+        {
+          amount: 2000000,
+          label: "Rp 2.000.000",
+          remainingCash: baselineSurplusBeforeAction - 2000000,
+          canCoverRoutine: baselineSurplusBeforeAction - 2000000 >= 0,
+          notes: baselineSurplusBeforeAction - 2000000 >= 0 ? "Surplus kas mencukupi." : "Defisit kas bulanan.",
+        },
+      ];
+    }
   }
 
   return {

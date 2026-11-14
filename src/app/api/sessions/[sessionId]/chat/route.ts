@@ -207,14 +207,30 @@ async function handleDemoChat(demoSess: DemoSession, sessionId: string, messageT
   const isOneLine = convState.localFormatInstruction === "one_line" || convState.lengthPreference === "brief";
   const isConceptual = intent.intentType === "conceptual_question" || intent.isConceptualQuestion;
 
-  if (demoSess.condition === "basic" && !isThankYouOnly && !isOneLine && !isConceptual && intent.intentType !== "greeting_or_ping") {
-    const hasBalance = convState.userProvidedFacts.balance !== undefined;
-    const hasIncome = convState.userProvidedFacts.income !== undefined;
+  const hasAnyUserFacts =
+    convState.userProvidedFacts.balance !== undefined ||
+    convState.userProvidedFacts.income !== undefined ||
+    convState.userProvidedFacts.routine !== undefined ||
+    convState.userProvidedFacts.liabilities !== undefined ||
+    convState.userProvidedFacts.buffer !== undefined ||
+    convState.userProvidedFacts.emergencyTarget !== undefined ||
+    ((convState.userProvidedFacts.rawUserFigures as number[] | undefined)?.length || 0) > 0;
+
+  if (
+    demoSess.condition === "basic" &&
+    !isThankYouOnly &&
+    !isOneLine &&
+    !isConceptual &&
+    intent.intentType !== "greeting_or_ping" &&
+    !hasAnyUserFacts &&
+    (convState.askedClarifications || []).length === 0 &&
+    demoSess.followupCount === 0
+  ) {
     const isSpending = convState.activePlan?.type === "spending";
-    if (isSpending && !hasBalance && (convState.askedClarifications || []).length === 0) {
+    if (isSpending) {
       clarificationToAsk = "Berapa perkiraan saldo rekening yang Anda miliki saat ini?";
       convState.askedClarifications = [...(convState.askedClarifications || []), "balance"];
-    } else if (!isSpending && !hasIncome && !hasBalance && (convState.askedClarifications || []).length === 0) {
+    } else {
       clarificationToAsk = "Berapa pendapatan bulanan yang baru Anda terima atau saldo yang tersedia?";
       convState.askedClarifications = [...(convState.askedClarifications || []), "income"];
     }
@@ -630,14 +646,30 @@ export async function POST(
     const isOneLine = convState.localFormatInstruction === "one_line" || convState.lengthPreference === "brief";
     const isConceptual = intent.intentType === "conceptual_question" || intent.isConceptualQuestion;
 
-    if (session.condition === "basic" && !isThankYouOnly && !isOneLine && !isConceptual && intent.intentType !== "greeting_or_ping") {
-      const hasBalance = convState.userProvidedFacts.balance !== undefined;
-      const hasIncome = convState.userProvidedFacts.income !== undefined;
+    const hasAnyUserFacts =
+      convState.userProvidedFacts.balance !== undefined ||
+      convState.userProvidedFacts.income !== undefined ||
+      convState.userProvidedFacts.routine !== undefined ||
+      convState.userProvidedFacts.liabilities !== undefined ||
+      convState.userProvidedFacts.buffer !== undefined ||
+      convState.userProvidedFacts.emergencyTarget !== undefined ||
+      ((convState.userProvidedFacts.rawUserFigures as number[] | undefined)?.length || 0) > 0;
+
+    if (
+      session.condition === "basic" &&
+      !isThankYouOnly &&
+      !isOneLine &&
+      !isConceptual &&
+      intent.intentType !== "greeting_or_ping" &&
+      !hasAnyUserFacts &&
+      (convState.askedClarifications || []).length === 0 &&
+      session.followupCount === 0
+    ) {
       const isSpending = convState.activePlan?.type === "spending";
-      if (isSpending && !hasBalance && (convState.askedClarifications || []).length === 0) {
+      if (isSpending) {
         clarificationToAsk = "Berapa perkiraan saldo rekening yang Anda miliki saat ini?";
         convState.askedClarifications = [...(convState.askedClarifications || []), "balance"];
-      } else if (!isSpending && !hasIncome && !hasBalance && (convState.askedClarifications || []).length === 0) {
+      } else {
         clarificationToAsk = "Berapa pendapatan bulanan yang baru Anda terima atau saldo yang tersedia?";
         convState.askedClarifications = [...(convState.askedClarifications || []), "income"];
       }

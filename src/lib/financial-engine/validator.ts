@@ -256,16 +256,16 @@ export function hasUserDisclosedAction(
       return true;
     }
   } else if (action.type === "saving") {
-    // For saving, user must express intent to save / deposit / allocate new money
+    // For saving, user must express intent to save / deposit / allocate new money or emergency fund
     if (
-      /(?:mau nabung|ingin nabung|rencana nabung|menabung|nabung|tambah tabungan|menambah tabungan|setor tabungan|sisihkan.*untuk tabungan|menyetor|simpan uang|deposito)/i.test(
+      /(?:mau nabung|ingin nabung|rencana nabung|menabung|nabung|tambah tabungan|menambah tabungan|setor tabungan|sisihkan|menyetor|simpan uang|deposito|dana darurat|meningkatkan dana darurat|alokasi.*dana darurat|alokasi tabungan)/i.test(
         userTexts
       )
     ) {
       return true;
     }
-    // Explicit mention of saving action amounts (e.g. "sisihkan 2 juta", "nabung 2jt", "tabung 1jt")
-    if (/(?:sisihkan|tabung|nabung|setor)\s+(?:rp\.?\s*)?(?:1|2)\s*(?:juta|jt)/i.test(userTexts)) {
+    // Explicit mention of saving action amounts (e.g. "sisihkan 2 juta", "nabung 2jt", "tabung 1jt", "2 juta")
+    if (/(?:sisihkan|tabung|nabung|setor|alokasi)\s+(?:rp\.?\s*)?(?:1|2)\s*(?:juta|jt)/i.test(userTexts)) {
       return true;
     }
   }

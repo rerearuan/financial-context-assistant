@@ -357,8 +357,13 @@ function getAllowedAmounts(contextPacket: StructuredContextPacket): Set<number> 
   }
 
   // User provided finances
-  const uf = availableProfile?.userProvidedFinances || conversationState?.userProvidedFacts;
-  if (uf) {
+  const ufs = [
+    contextPacket.userProvidedFinances,
+    conversationState?.userProvidedFacts,
+    availableProfile?.userProvidedFinances,
+  ];
+  for (const uf of ufs) {
+    if (!uf) continue;
     if (uf.balance) allowed.add(uf.balance);
     if (uf.budget) allowed.add(uf.budget);
     if (uf.income) allowed.add(uf.income);
