@@ -1,199 +1,191 @@
-# Context-Aware Conversational Financial Assistant (Prototipe Penelitian)
+# Context-Aware Conversational Financial Assistant
 
-Prototipe web chatbot berbasis **Next.js (App Router)**, **TypeScript**, **PostgreSQL (Drizzle ORM)**, dan **Gemini API (`@google/genai`)** untuk penelitian keputusan keuangan simulasi (*spending* dan *saving*).
+Instrumen penelitian tugas akhir berbasis web untuk menganalisis bagaimana asisten percakapan (*conversational financial assistant*) memengaruhi pertimbangan keputusan keuangan pribadi (*spending* dan *saving*).
 
-> **Pernyataan Simulasi:** Seluruh saldo, transaksi, profil, dan skenario adalah simulasi penelitian. Tidak ada uang riil atau koneksi ke rekening perbankan nyata.
+- **Institusi:** Program Studi Sistem Informasi, Fakultas Ilmu Komputer, Universitas Indonesia
+- **Tim Peneliti:** Alfian Bassam Firjatullah & Regina Meilani Aruan
 
----
-
-## 1. Konsep & Dua Konfigurasi Asisten
-
-Penelitian ini membandingkan dua konfigurasi asisten percakapan finansial menggunakan model LLM yang sama (`gemini-3.5-flash-lite`), instruksi dasar yang sama, dan aturan perhitungan matematis deterministik yang identik:
-
-1. **Basic-Information Assistant (`basic`):**
-   - **Tidak menerima** profil keuangan sintetis saat inisialisasi sesi.
-   - Tetap ramah, objektif, dan mampu menjawab pertanyaan finansial umum serta mengevaluasi tindakan berdasarkan prinsip umum.
-   - Jika pengguna meminta perhitungan numerik saldo/anggaran tetapi belum membagikan datanya, asisten menyatakan secara jujur bahwa data saldo belum tersedia dan mengundang pengguna membagikannya.
-   - **Dapat menggunakan informasi finansial** jika pengguna mengetikkannya sendiri di dalam percakapan (dicatat dengan sumber `user_message`).
-   - Backend **tidak pernah** memasukkan profil sintetis ke prompt, chat history, system instruction, atau ringkasan tersembunyi pada kondisi ini.
-
-2. **Context-Aware Assistant (`context_aware`):**
-   - Menerima profil sintetis terstruktur yang sesuai dengan skenario sejak awal.
-   - Mengaitkan rencana tindakan pengguna secara menyeluruh dengan: saldo kas operasional, sisa anggaran pos terkait, kewajiban mendesak sebelum pemasukan berikutnya, dan perlindungan buffer darurat/tujuan tabungan.
+> **Pernyataan Simulasi:** Seluruh saldo rekening, riwayat transaksi, tagihan, profil keuangan, dan keputusan transaksi di dalam aplikasi ini bersifat simulasi penelitian. Aplikasi tidak terhubung ke rekening perbankan nyata dan tidak memproses pembayaran riil.
 
 ---
 
-## 2. Arsitektur Pemrosesan Konteks & AI Engineering
+## 1. Desain Eksperimen & Konfigurasi Asisten
 
-Arsitektur sistem memisahkan secara tegas 3 komponen:
-1. **Ekstraksi Maksud (*Intent Extraction*):**
-   - Mengekstrak maksud pengguna, perubahan nominal tindakan, atau data keuangan yang dibagikan pengguna ke dalam format JSON terstruktur yang divalidasi dengan **Zod** (`ExtractedIntentSchema`).
-2. **Kalkulator Finansial Deterministik (*Deterministic Financial Calculator*):**
-   - Dilakukan di kode TypeScript murni (`src/lib/financial-engine/calculator.ts`), **bukan diserahkan kepada LLM untuk berhitung atau mengarang angka**.
-   - Menghitung sisa saldo kas setelah tindakan, selisih anggaran pos terkait, kewajiban yang jatuh tempo **sebelum** pemasukan berikutnya (pemasukan setelah tanggal kewajiban tidak dihitung), sisa dana likuid, serta potensi ancaman likuiditas/defisit.
-   - Menjaga batasan klaim: membedakan "melebihi anggaran perangkat" dari "pasti menggunakan dana sertifikasi".
-3. **Penyusunan Respons (*Grounded Generation* via Gemini):**
-   - Menggunakan SDK resmi `@google/genai`.
-   - Menggunakan fakta perhitungan matematis terverifikasi (`deterministicFacts`) sebagai sumber kebenaran (*ground truth*).
-   - Dilengkapi **mekanisme fallback deterministik yang aman**: jika terjadi timeout atau kegagalan API, chatbot tetap menampilkan respons berbasis hasil perhitungan yang valid tanpa pernah membocorkan data sesi lain.
+Penelitian ini menggunakan desain eksperimen faktorial **2 × 2 × 2** (8 sel eksperimen):
+
+1. **Tipe Keputusan:** Pengeluaran (*Spending*) vs. Tabungan (*Saving*)
+2. **Tingkat Konflik Keuangan (MAC):** Konflik Rendah (*Low Conflict*) vs. Konflik Tinggi (*High Conflict*) *(klasifikasi internal penelitian, tidak ditampilkan kepada responden)*
+3. **Konfigurasi Asisten:**
+   - **Basic-Information Assistant (`basic`):** Tidak menerima profil keuangan sintetis saat inisialisasi sesi. Asisten menjawab berdasarkan prinsip keuangan umum dan hanya dapat mengolah angka/informasi finansial yang diketikkan sendiri oleh responden di dalam percakapan (`user_message`). Backend menerapkan isolasi ketat sehingga profil sintetis tidak pernah masuk ke prompt, riwayat percakapan, atau instruksi sistem.
+   - **Context-Aware Assistant (`context_aware`):** Menerima profil keuangan sintetis terstruktur sesuai skenario sejak awal sesi (saldo rekening, dana darurat, anggaran/alokasi pos terkait, riwayat pengeluaran rutin, dan tagihan mendatang sebelum pemasukan berikutnya) untuk mengevaluasi dampak keputusan terhadap likuiditas secara kontekstual.
+
+### Matriks 8 Sel Eksperimen
+
+| Sel | Kode Skenario | Tipe | Konflik | Konfigurasi Asisten | Ringkasan Skenario |
+| :-: | :--- | :--- | :--- | :--- | :--- |
+| 1 | `spending_low` | Spending | Low | `basic` | Pertimbangan Pembelian Laptop (Rp7.000.000) |
+| 2 | `spending_low` | Spending | Low | `context_aware` | Pertimbangan Pembelian Laptop (Rp7.000.000) |
+| 3 | `spending_high` | Spending | High | `basic` | Pertimbangan Pembelian Laptop (Rp7.000.000) |
+| 4 | `spending_high` | Spending | High | `context_aware` | Pertimbangan Pembelian Laptop (Rp7.000.000) |
+| 5 | `saving_low` | Saving | Low | `basic` | Pertimbangan Alokasi Tabungan (Dana Darurat) |
+| 6 | `saving_low` | Saving | Low | `context_aware` | Pertimbangan Alokasi Tabungan (Dana Darurat) |
+| 7 | `saving_high` | Saving | High | `basic` | Pertimbangan Alokasi Tabungan (Tabungan vs. Biaya Sertifikasi) |
+| 8 | `saving_high` | Saving | High | `context_aware` | Pertimbangan Alokasi Tabungan (Tabungan vs. Biaya Sertifikasi) |
 
 ---
 
-## 3. Empat Paket Skenario Sintetis
+## 2. Fitur & Alur Aplikasi
 
-| No | Kode | Judul Skenario | Tipe | Horizon Kewajiban & Dampak |
-|---|---|---|---|---|
-| 1 | `spending_low` | Rencana Pembelian Ponsel Kerja (Rp 3.500.000) | Spending | Anggaran perangkat mencukupi (surplus Rp 500.000). Kewajiban sebelum gaji hanya Rp 450.000. Likuiditas aman. |
-| 2 | `spending_high` | Rencana Pembelian Ponsel Kerja (Rp 3.500.000) | Spending | Melebihi anggaran pos perangkat sebesar Rp 2.500.000. Ada kewajiban Rp 3.100.000 sebelum gaji. Terjadi defisit likuiditas Rp 1.400.000. |
-| 3 | `saving_low` | Rencana Penempatan Tabungan Fleksibel (Rp 2.000.000) | Saving | Sesuai alokasi tabungan (surplus Rp 500.000). Kewajiban terdekat Rp 600.000 tertutup kas. Likuiditas aman. |
-| 4 | `saving_high` | Rencana Penempatan Deposito Terkunci (Rp 2.000.000) | Saving | Melebihi alokasi Rp 1.200.000. Mengunci kas 12 bulan padahal ada kewajiban Rp 2.500.000 sebelum gaji. Terjadi defisit likuiditas Rp 1.300.000. |
+- **Halaman Utama (`/`):** Pengantar instrumen penelitian dan tombol masuk ke alur eksperimen.
+- **Alur Eksperimen Responden (`/experiment`):**
+  1. Persetujuan Partisipasi (*Informed Consent*)
+  2. Pengisian Data Demografi
+  3. Penugasan Acak Berimbang (*Balanced Random Assignment* ke salah satu dari 8 sel berdasarkan jumlah responden selesai)
+  4. Paparan Skenario, *Comprehension Check*, dan Keputusan Awal (*Early Decision*)
+  5. Sesi Interaksi Chatbot (`/chat/[sessionId]`)
+  6. Keputusan Akhir (*Final Decision*)
+  7. Kuesioner Pasca-Interaksi (Skala Likert 1–5)
+- **Direktori Sel Eksperimen (`/c` & `/c/[cell]`):** Tautan langsung ke masing-masing dari 8 sel eksperimen untuk keperluan uji coba dan peninjauan peneliti.
+- **Portal Admin Peneliti (`/admin` & `/admin/login`):** Pemantauan progres responden per sel, inspeksi transkrip percakapan, serta ekspor data ke format CSV/Excel.
 
-*Catatan: Label "low/high conflict" adalah klasifikasi internal penelitian dan tidak ditampilkan kepada responden.*
+---
+
+## 3. Arsitektur Sistem & AI Engineering
+
+### Tech Stack
+- **Framework:** Next.js 16 (App Router), React 19, TypeScript
+- **Styling:** Tailwind CSS 4, Lucide Icons
+- **Database:** PostgreSQL dengan Drizzle ORM (`drizzle-orm`, `pg`)
+- **LLM & Validasi:** Google Gemini API (`@google/genai`), Zod
+- **Pengujian:** Vitest, ESLint, TypeScript Compiler
+
+### Pipeline Pemrosesan Percakapan
+Arsitektur chatbot memisahkan penalaran bahasa dari perhitungan matematis melalui 4 lapis utama:
+
+1. **Ekstraksi Maksud (*Intent Extraction*):** Mengekstrak maksud pengguna, perubahan nominal/opsi, instruksi format jawaban, serta data keuangan yang dibagikan pengguna ke skema JSON tervalidasi Zod (`src/lib/prompts/intent-schema.ts`).
+2. **Mesin Finansial Deterministik (`src/lib/financial-engine/`):**
+   - `validator.ts` — Validasi nominal, horizon waktu, dan data yang diungkapkan pengguna.
+   - `relevant-selector.ts` — Pemilihan pos anggaran serta kewajiban yang jatuh tempo **sebelum** tanggal pemasukan berikutnya.
+   - `calculator.ts` — Perhitungan matematis deterministik (sisa saldo kas, variansi anggaran, kewajiban mendesak, sisa dana likuid, dan status defisit) di kode TypeScript murni tanpa menyerahkan aritmetika ke LLM.
+   - `context-packager.ts` — Pengemasan paket konteks dengan isolasi ketat antara kondisi `basic` dan `context_aware`.
+3. **Grounded Generation (`src/lib/gemini.ts`):** Penyusunan respons menggunakan `@google/genai` (default `gemini-2.5-flash`, dapat dikonfigurasi melalui `GEMINI_MODEL`) dengan hasil perhitungan deterministik sebagai *ground truth*, dilengkapi fallback deterministik yang aman jika API mengalami gangguan atau timeout.
+4. **Output Guardrail (`src/lib/financial-engine/output-guardrail.ts`):** Validasi pasca-generasi untuk mencegah kebocoran profil sintetis pada kondisi `basic`, menjaga konsistensi nominal dengan kalkulator deterministik, dan menjaga kualitas alur percakapan.
 
 ---
 
 ## 4. Struktur Direktori Proyek
 
-```
-SKRIPSI/
+```text
+.
 ├── src/
 │   ├── app/
-│   │   ├── api/
-│   │   │   ├── health/route.ts                # Healthcheck DB & verifikasi model Gemini
-│   │   │   ├── sessions/route.ts              # Inisialisasi sesi partisipan baru
-│   │   │   ├── sessions/[sessionId]/route.ts  # Detail sesi & riwayat pesan
-│   │   │   ├── sessions/[sessionId]/chat/route.ts   # Chat handler (Intent -> Calc -> Gemini)
-│   │   │   ├── sessions/[sessionId]/action/route.ts # Aksi: Lanjut, Ubah, Tunda, Batal
-│   │   │   └── dev/fixtures/route.ts          # Fixtures & data inspeksi dev preview
-│   │   ├── chat/[sessionId]/page.tsx          # Antarmuka Chat Responden (Desktop & Mobile)
-│   │   ├── dev-preview/page.tsx               # Matriks Preview 8 Kombinasi (Khusus Peneliti)
-│   │   ├── page.tsx                           # Landing Page Partisipan (Input Kode Sesi)
-│   │   ├── layout.tsx & globals.css
+│   │   ├── page.tsx                                # Landing page instrumen penelitian
+│   │   ├── experiment/page.tsx                     # Alur eksperimen end-to-end responden
+│   │   ├── chat/[sessionId]/page.tsx               # Antarmuka percakapan chatbot
+│   │   ├── c/                                      # Direktori & akses langsung 8 sel (/c/[cell])
+│   │   ├── admin/                                  # Portal admin peneliti & login
+│   │   └── api/
+│   │       ├── health/route.ts                     # Healthcheck database & model Gemini
+│   │       ├── experiment/                         # Manajemen partisipan & progres eksperimen
+│   │       ├── sessions/                           # Inisialisasi sesi, chat handler, & aksi akhir
+│   │       ├── admin/                              # Autentikasi admin, data, pesan, & ekspor
+│   │       └── dev/                                # Fixtures & utilitas setup database
+│   ├── components/
+│   │   └── ScenarioViewer.tsx                      # Komponen penampil skenario & kondisi keuangan
 │   ├── db/
-│   │   ├── schema.ts                          # Drizzle ORM Schema (scenarios, profiles, sessions, messages, tx)
-│   │   ├── index.ts                           # Database connection pool (PostgreSQL)
-│   │   ├── migrate.ts                         # Skrip migrasi DDL otomatis
-│   │   └── seed.ts                            # Skrip seeding skenario, profil, & 8 sesi fixture dev
+│   │   ├── schema.ts                               # Skema Drizzle ORM (scenarios, synthetic_profiles, sessions, messages, simulated_transactions, participants)
+│   │   ├── index.ts                                # Koneksi pool PostgreSQL
+│   │   ├── migrate.ts                              # Skrip migrasi database
+│   │   └── seed.ts                                 # Skrip seeding 4 skenario & profil sintetis
 │   ├── fixtures/
-│   │   └── scenarios.ts                       # 4 paket skenario sintetis & expected ground truth
-│   ├── lib/
-│   │   ├── gemini.ts                          # SDK @google/genai, fallback, verifikasi model
-│   │   ├── prompts/
-│   │   │   ├── templates.ts                   # System instruction, template prompt Basic & Context-Aware
-│   │   │   └── intent-schema.ts               # Skema Zod untuk ekstraksi maksud
-│   │   └── financial-engine/
-│   │       ├── types.ts                       # Type definitions
-│   │       ├── validator.ts                   # Validasi nominal, waktu, kelengkapan
-│   │       ├── relevant-selector.ts           # Pemilihan pos relevan & horizon waktu
-│   │       ├── calculator.ts                  # Kalkulator deterministik konsekuensi keuangan
-│   │       └── context-packager.ts            # Penyusun paket konteks (isolasi ketat profil)
-├── tests/
-│   ├── financial-engine.test.ts               # Pengujian ground truth 4 skenario & no double-counting
-│   ├── context-packager.test.ts               # Pengujian isolasi kondisi Basic vs Context-Aware
-│   └── session-isolation.test.ts              # Pengujian isolasi sesi, fallback aman, & transaksi simulasi
+│   │   ├── scenarios.ts                            # Definisi 4 paket skenario & expected calculations
+│   │   └── synthetic_bank_scenarios.json           # Dataset transaksi & profil bank sintetis
+│   └── lib/
+│       ├── gemini.ts                               # Integrasi @google/genai, intent extraction, & fallback
+│       ├── randomizer.ts                           # Balanced random assignment untuk 8 sel eksperimen
+│       ├── survey-questions.ts                     # Butir demografi & kuesioner pasca-interaksi
+│       ├── session-resolver.ts                     # Resolusi & pemulihan sesi percakapan
+│       ├── admin-auth.ts                           # Utilitas autentikasi sesi admin
+│       ├── prompts/                                # System instruction, template prompt, & skema intent
+│       └── financial-engine/                       # Validator, selector, calculator, packager, & guardrail
+├── tests/                                          # Suite pengujian unit, integrasi, & regresi (Vitest)
+├── scripts/                                        # Utilitas reset DB, ekspor CSV, & simulasi eksperimen
 ├── .env.example
-├── .env.local
 ├── drizzle.config.ts
+├── next.config.mjs
 ├── vitest.config.ts
-├── package.json
-└── README.md
+└── package.json
 ```
 
 ---
 
 ## 5. Prasyarat & Menjalankan Secara Lokal
 
-### A. Environment Variables
-Buat file `.env.local` (atau salin dari `.env.example`):
+### Prasyarat
+- **Node.js** v20 atau lebih baru
+- **PostgreSQL** (lokal atau *hosted*, misalnya Supabase/Neon)
+- **Google Gemini API Key**
+
+### 1. Instalasi Dependensi
+```bash
+npm install
+```
+
+### 2. Konfigurasi Environment Variables
+Salin `.env.example` menjadi `.env.local`:
 ```bash
 cp .env.example .env.local
 ```
-Isi variabel berikut:
+
+Sesuaikan nilai variabel di `.env.local`:
 ```env
-# PostgreSQL connection string
-DATABASE_URL=postgresql://localhost:5432/skripsi_chat
+# Koneksi PostgreSQL
+DATABASE_URL=postgresql://user:password@localhost:5432/skripsi_chat
 
-# Google Gemini API
+# Konfigurasi Google Gemini API
 GEMINI_API_KEY=your_gemini_api_key_here
-GEMINI_MODEL=gemini-3.5-flash-lite
+GEMINI_MODEL=gemini-2.5-flash
 
-# Pengaturan Aplikasi
+# Konfigurasi Aplikasi
 NODE_ENV=development
-MAX_FOLLOWUP_QUESTIONS=2
+MAX_FOLLOWUP_QUESTIONS=4
+
+# Opsional: Secret signing token sesi admin
+ADMIN_SECRET=your_admin_secret_here
 ```
 
-### B. Setup Database & Jalankan Aplikasi
-1. **Jalankan migrasi database:**
-   ```bash
-   npm run db:migrate
-   ```
-2. **Jalankan seeding skenario & fixtures:**
-   ```bash
-   npm run db:seed
-   ```
-3. **Jalankan server pengembangan:**
-   ```bash
-   npm run dev
-   ```
-   Aplikasi dapat diakses di `http://localhost:3000`.
-
----
-
-## 6. Cara Mengakses Matriks 8 Kombinasi (Preview Peneliti)
-
-Buka tautan berikut di browser:
-👉 **`http://localhost:3000/dev-preview`**
-
-Pada halaman ini peneliti dapat:
-1. Memilih salah satu dari 4 skenario (*Spending Low, Spending High, Saving Low, Saving High*).
-2. Membuka sesi uji coba untuk **Basic-Information Assistant** maupun **Context-Aware Assistant**.
-3. Meninjau data inspeksi *Expected Ground Truth* (sisa saldo, variansi anggaran, kewajiban sebelum gaji, status ancaman likuiditas, dan nilai defisit).
-4. Membuat sesi baru (*+ Sesi Baru*) untuk eksperimen tambahan.
-
----
-
-## 7. Cara Verifikasi Model Gemini
-
-Untuk memeriksa daftar model yang didukung oleh API key Anda tanpa menebak nama model:
+### 3. Migrasi & Seeding Database
 ```bash
-curl -s "https://generativelanguage.googleapis.com/v1beta/models?key=$GEMINI_API_KEY" | grep '"name":'
+npm run db:migrate
+npm run db:seed
 ```
-Model yang telah terkonfigurasi dan terverifikasi untuk penelitian ini adalah:
-- `gemini-3.5-flash-lite` (Default)
-- Model dapat diganti sewaktu-waktu melalui variabel environment `GEMINI_MODEL`.
-- Status kesiapan model dapat dipantau langsung melalui endpoint `GET /api/health`.
+
+### 4. Jalankan Server Pengembangan
+```bash
+npm run dev
+```
+Aplikasi berjalan di `http://localhost:3000`. Status koneksi database dan kesiapan model Gemini dapat diperiksa melalui `GET http://localhost:3000/api/health`.
 
 ---
 
-## 8. Menjalankan Pengujian Otomatis
+## 6. Pengujian & Perintah Penting
 
-Seluruh pengujian dirancang untuk memvalidasi persyaratan metodologi penelitian:
 ```bash
-# Jalankan unit & integration tests
+# Menjalankan seluruh unit, integration, dan regression tests (Vitest)
 npm run test
 
-# Jalankan linter
+# Menjalankan linter (ESLint)
 npm run lint
 
-# Jalankan typecheck TypeScript
+# Pemeriksaan tipe TypeScript
 npm run typecheck
 
-# Jalankan build produksi
+# Build produksi
 npm run build
+
+# Ekspor data penelitian ke CSV
+npm run db:export
+
+# Reset database (hati-hati: menghapus data sesi/partisipan)
+npm run db:reset
 ```
-
----
-
-## 9. Penanganan Keputusan Akhir ("Lanjut")
-
-Sesuai batasan penelitian, tombol **"Lanjut"** hanya mencatat keputusan partisipan ke tabel `simulated_transactions` dengan status `proceed`, mengunci status sesi menjadi selesai, dan menampilkan konfirmasi bahwa tindakan adalah **transaksi simulasi**. Tidak ada integrasi ke sistem pembayaran nyata.
-
----
-
-## 10. Hal yang Menunggu Keputusan Protokol Penelitian (Tahap Selanjutnya)
-
-Komponen berikut telah disiapkan fondasi datanya namun sengaja belum diaktifkan sesuai batasan tahap pertama:
-1. **Halaman Informed Consent Responden:** Dapat ditempatkan sebelum responden diarahkan ke kode sesi.
-2. **Kuesioner Pre-Test & Post-Test:** Mengukur literasi finansial, persepsi risiko, atau keputusan akhir.
-3. **Random Assignment Generator:** Logika pengacakan partisipan ke salah satu dari 8 sel eksperimen di level platform riset luar/kuesioner.
-4. **Dashboard Rekapitulasi Peneliti:** Ekspor CSV/Excel log percakapan, jumlah pertanyaan yang diajukan, dan keputusan akhir partisipan untuk analisis statistik (ANOVA / Regresi).
